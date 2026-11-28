@@ -140,6 +140,23 @@ export const copy = {
     shutdown_cancelled: "Gateway 关闭时中断了这一轮。",
   } satisfies Record<TerminalError, string>,
   unknownError: (code: string) => `运行失败（${code}）`,
+  recovery: {
+    unsentLabel: "未发送",
+    notCommitted: "已核对：这一轮没有保存，可以放心重新发送。",
+    resend: "重新发送",
+    edit: "放回输入框",
+    dismiss: "知道了",
+    unconfirmedTitle: "保存结果未确认",
+    unconfirmedBody:
+      "数据库没有确认这一轮是否写入。核对之前不要重发，以免同一条消息存两次。Gateway 重启前，这个会话会一直被占用。",
+    check: "核对保存结果",
+    checking: "核对中…",
+    checkedSaved: (revision: number) => `已核对：这一轮已保存 · rev ${revision}`,
+    checkedNotSaved: "已核对：这一轮没有保存",
+    undecided: "这一轮还在保存，稍后再核对",
+    checkFailed: "核对失败，请稍后再试",
+    resynced: "事件缓冲已滚动，已从快照恢复进度",
+  },
   tools: {
     summary: (count: number, running: number) =>
       running > 0 ? `正在调用 ${count} 个工具 · ${running} 个进行中` : `调用了 ${count} 个工具`,

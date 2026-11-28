@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { App } from "@/app/App";
 import type { Session } from "@/api/types";
 
-import { FakeGateway, frames, json } from "../gateway";
+import { errorEnvelope, FakeGateway, frames, json } from "../gateway";
 
 const SESSION = "1".padStart(32, "0");
 const RUN = "a".repeat(32);
@@ -297,5 +297,105 @@ describe("conversation", () => {
     expect(box).toHaveValue("Unsent idea");
     await user.type(box, "!");
     expect(window.localStorage.getItem(`mertina:draft:${SESSION}`)).toBe("Unsent idea!");
+  });
+
+  it("keeps a failed message for resending, and resends it", async () => {
+    const current = session({ history_revision: 1, message_count: 2 });
+    const failed = {
+      status: "failed",
+      durable: false,
+      revision: null,
+      error: "history_conflict",
+      reconciliation_required: false,
+    };
+    const gateway = new FakeGateway()
+      .otherwise("GET /api/sessions", () => json({ items: [current], next_cursor: null }))
+      .otherwise(`GET /api/sessions/${SESSION}`, () => json(current))
+      .otherwise(`GET /api/sessions/${SESSION}/messages`, () => messagePage([]))
+      .on("POST /v1/runs", json(snapshot(), 202), json(snapshot(), 202))
+      .on(
+        `GET /v1/runs/${RUN}/events`,
+        new Response(frames([started, { id: 3, run_id: RUN, type: "run.failed", data: failed }]), {
+          headers: { "Content-Type": "text/event-stream" },
+        }),
+        heldStream(frames([started])).response,
+      )
+      .on(
+        `GET /v1/runs/${RUN}`,
+        json(
+          snapshot({
+            status: "failed",
+            terminal: true,
+            error: "history_conflict",
+            last_event_id: 3,
+          }),
+        ),
+      );
+    const user = renderApp(gateway);
+    await user.type(await screen.findByRole("textbox", { name: "消息" }), "Try this{Enter}");
+    expect(await screen.findByText("会话在别处被修改或删除，这一轮没有保存。")).toBeInTheDocument();
+    expect(screen.getByText("未发送")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "重新发送" }));
+    await waitFor(() => {
+      expect(gateway.requestsTo("POST /v1/runs").map((request) => request.body)).toEqual([
+        { session_id: SESSION, message: "Try this" },
+        { session_id: SESSION, message: "Try this" },
+      ]);
+    });
+    await waitFor(() => {
+      expect(screen.queryByText("未发送")).not.toBeInTheDocument();
+    });
+  });
+
+  it("asks to check an unconfirmed save instead of resending it", async () => {
+    const current = session({ history_revision: 1, message_count: 2 });
+    const unconfirmed = {
+      status: "failed",
+      durable: false,
+      revision: null,
+      error: "storage_unconfirmed",
+      reconciliation_required: true,
+    };
+    const gateway = new FakeGateway()
+      .otherwise("GET /api/sessions", () => json({ items: [current], next_cursor: null }))
+      .otherwise(`GET /api/sessions/${SESSION}`, () => json(current))
+      .otherwise(`GET /api/sessions/${SESSION}/messages`, () => messagePage([]))
+      .on("POST /v1/runs", json(snapshot(), 202))
+      .on(
+        `GET /v1/runs/${RUN}/events`,
+        new Response(
+          frames([started, { id: 3, run_id: RUN, type: "run.failed", data: unconfirmed }]),
+          {
+            headers: { "Content-Type": "text/event-stream" },
+          },
+        ),
+      )
+      .on(
+        `GET /v1/runs/${RUN}`,
+        json(
+          snapshot({
+            status: "failed",
+            terminal: true,
+            error: "storage_unconfirmed",
+            reconciliation_required: true,
+            last_event_id: 3,
+          }),
+        ),
+      )
+      .on(
+        `GET /api/sessions/${SESSION}/commits/${RUN}`,
+        errorEnvelope(409, "conflict"),
+        json({ operation_id: RUN, committed: false }),
+      );
+    const user = renderApp(gateway);
+    await user.type(await screen.findByRole("textbox", { name: "消息" }), "Important{Enter}");
+    expect(await screen.findByText("保存结果未确认")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "重新发送" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "核对保存结果" }));
+    expect(await screen.findByText("这一轮还在保存，稍后再核对")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "核对保存结果" }));
+    expect(await screen.findByText("已核对：这一轮没有保存")).toBeInTheDocument();
+    expect(screen.getByText("已核对：这一轮没有保存，可以放心重新发送。")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "重新发送" })).toBeInTheDocument();
   });
 });
