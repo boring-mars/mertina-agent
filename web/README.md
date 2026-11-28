@@ -5,11 +5,12 @@ The Gateway serves the built files from `web/dist` on its own address, so the UI
 one origin. The development plan is [docs/plans/v0.3-web-ui.md](../docs/plans/v0.3-web-ui.md); the
 coding and testing rules are in [docs/en/development/](../docs/en/development/coding-style.md#front-end-web).
 
-Done so far: the API client, the event-stream reader and the run-event reducer (CP2), and the app
-shell with session management (CP3): a sidebar grouped by day, creating, renaming and deleting
-sessions with a five-second undo, the `⌘K` palette, light and dark themes, a phone layout, the
-Gateway connection state, and "new reply" marks for runs that finish in the background. The
-conversation view comes in CP4.
+Done so far: the API client, the event-stream reader and the run-event reducer (CP2); the app shell
+with session management (CP3); and the conversation (CP4): saved turns rendered from Markdown with
+lazily highlighted code, streaming answers with a progress strip and tool cards, stopping with the
+button or Escape, one queued message per session, drafts kept per session, reattaching to a running
+answer after a reload, and the inspector panel with the run's state, timeline and raw events. The
+remaining error and recovery states come in CP5.
 
 ## Setup
 
@@ -62,9 +63,11 @@ no `data:` fonts), because the Gateway's Content-Security-Policy allows same-ori
 | Path                    | Contents                                                                                                       |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `src/api/`              | REST client, runtime decoders for every Gateway response, error types, SSE reader                              |
-| `src/runs/`             | Typed run events, the pure run-event reducer, and the controller that follows a run (reconnect, resynchronize) |
+| `src/runs/`             | Typed run events, the pure reducer, the controller that follows a run, and the manager and store for live runs |
 | `src/ui/`               | shadcn/ui components and helpers; design tokens are in `src/index.css`                                         |
 | `src/app/`              | The app shell, routing, theme, toasts, and `copy.ts`, which holds all UI text                                  |
+| `src/chat/`             | Conversation view, Markdown and code highlighting, tool cards, progress strip and composer                     |
+| `src/inspector/`        | Run details panel: state, timeline, tool calls and the raw event stream                                        |
 | `src/sessions/`         | Session list, rename, delete with undo, command palette, and the queries that poll the Gateway                 |
 | `tests/`                | Vitest tests mirroring `src/`; `tests/fixtures/runs/` holds recorded event sequences                           |
 | `scripts/recordRun.mjs` | Records a run from a live Gateway as a fixture                                                                 |

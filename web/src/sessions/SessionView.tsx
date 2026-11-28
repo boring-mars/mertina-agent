@@ -1,4 +1,3 @@
-import { Box } from "lucide-react";
 import { useState } from "react";
 
 import { copy } from "@/app/copy";
@@ -7,6 +6,9 @@ import { GatewayError } from "@/api/errors";
 import type { Session } from "@/api/types";
 import { Button } from "@/ui/Button";
 
+import { ChatView } from "@/chat/ChatView";
+
+import { Centered } from "./Intro";
 import { RenameInput } from "./RenameInput";
 import { useSession } from "./queries";
 import { useSessions } from "./SessionsProvider";
@@ -51,35 +53,16 @@ export function SessionTitle({ session }: { readonly session: Session }) {
   );
 }
 
-function Centered({ children }: { readonly children: React.ReactNode }) {
-  return (
-    <div className="mx-auto flex max-w-[760px] flex-col items-center gap-5 px-4 pt-16 pb-6 text-center">
-      {children}
-    </div>
-  );
-}
-
-export function EmptyIntro({ body }: { readonly body: string }) {
-  return (
-    <Centered>
-      <span
-        aria-hidden="true"
-        className="grid size-[46px] place-items-center rounded-[14px] bg-primary-soft text-primary"
-      >
-        <Box className="size-[22px]" />
-      </span>
-      <div>
-        <h2 className="text-[22px] font-semibold tracking-tight text-balance">
-          {copy.session.emptyTitle}
-        </h2>
-        <p className="mx-auto mt-1.5 max-w-[420px] leading-relaxed text-muted-foreground">{body}</p>
-      </div>
-    </Centered>
-  );
-}
-
-/** The main area for one session. The conversation itself arrives in CP4. */
-export function SessionView({ sessionId }: { readonly sessionId: string }) {
+/** The main area for one session: its conversation, or why it cannot be shown. */
+export function SessionView({
+  sessionId,
+  offline,
+  onInspect,
+}: {
+  readonly sessionId: string;
+  readonly offline: boolean;
+  readonly onInspect: () => void;
+}) {
   const query = useSession(sessionId);
   const { sessions } = useSessions();
   if (query.error instanceof GatewayError && query.error.status === 404) {
@@ -103,12 +86,5 @@ export function SessionView({ sessionId }: { readonly sessionId: string }) {
   if (session === undefined) {
     return null;
   }
-  if (session.message_count === 0) {
-    return <EmptyIntro body={copy.session.emptyBody} />;
-  }
-  return (
-    <Centered>
-      <p className="text-muted-foreground">{copy.session.historyPending}</p>
-    </Centered>
-  );
+  return <ChatView session={session} offline={offline} onInspect={onInspect} />;
 }

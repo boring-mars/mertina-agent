@@ -164,8 +164,8 @@ export function SessionsProvider({
         } catch (error) {
           if (error instanceof GatewayError && error.code === "conflict") {
             // Someone renamed it elsewhere; show their title rather than overwrite it.
-            await queryClient.invalidateQueries({ queryKey: sessionKeys.all });
             toast.show({ message: copy.toast.renameConflict, tone: "error" });
+            void queryClient.invalidateQueries({ queryKey: sessionKeys.all });
           } else {
             toast.show({ message: copy.toast.failed, tone: "error" });
           }

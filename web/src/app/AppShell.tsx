@@ -1,11 +1,14 @@
-import { PanelLeft, Plus, Search } from "lucide-react";
+import { PanelLeft, PanelRight, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { CommandPalette, type PaletteCommand } from "@/sessions/CommandPalette";
 import { connectionStatus, useSession, useSessionList } from "@/sessions/queries";
 import { SessionList } from "@/sessions/SessionList";
 import { useSessions } from "@/sessions/SessionsProvider";
-import { EmptyIntro, SessionTitle, SessionView } from "@/sessions/SessionView";
+import { EmptyIntro } from "@/sessions/Intro";
+import { SessionTitle, SessionView } from "@/sessions/SessionView";
+import { Inspector } from "@/inspector/Inspector";
+import { useSessionRun } from "@/runs/RunsProvider";
 import { cn } from "@/ui/cn";
 
 import { ConnectionChip, ConnectionRow } from "./Connection";
@@ -48,11 +51,23 @@ function HeaderTitle({ sessionId }: { readonly sessionId: string }) {
   return data === undefined ? null : <SessionTitle session={data} />;
 }
 
+function InspectorPane({
+  sessionId,
+  onClose,
+}: {
+  readonly sessionId: string | null;
+  readonly onClose: () => void;
+}) {
+  const run = useSessionRun(sessionId ?? "");
+  return <Inspector run={sessionId === null ? undefined : run} onClose={onClose} />;
+}
+
 export function AppShell() {
   const route = useRoute();
   const narrow = useMediaQuery(NARROW_QUERY);
   const [sidebarOpen, setSidebarOpen] = useState(() => !window.matchMedia(NARROW_QUERY).matches);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const list = useSessionList();
   const { sessions, createSession } = useSessions();
   const { toggle: toggleTheme } = useTheme();
@@ -101,6 +116,9 @@ export function AppShell() {
       } else if (mod && event.shiftKey && event.key.toLowerCase() === "o") {
         event.preventDefault();
         void createSession();
+      } else if (mod && event.key === ".") {
+        event.preventDefault();
+        setInspectorOpen((open) => !open);
       } else if (event.key === "Escape" && narrow) {
         setSidebarOpen(false);
       }
@@ -121,6 +139,13 @@ export function AppShell() {
         },
       },
       { label: copy.theme.toggle, run: toggleTheme },
+      {
+        label: copy.inspector.label,
+        shortcut: `${MOD}.`,
+        run: () => {
+          setInspectorOpen((open) => !open);
+        },
+      },
     ],
     [createSession, toggleTheme],
   );
@@ -230,20 +255,50 @@ export function AppShell() {
               void list.refetch();
             }}
           />
+          <button
+            type="button"
+            aria-pressed={inspectorOpen}
+            title={`${copy.inspector.label} (${MOD}.)`}
+            className="inline-flex h-[30px] items-center gap-1.5 rounded-lg border border-border px-2.5 text-[12.5px] text-muted-foreground hover:bg-hover hover:text-text aria-pressed:bg-hover aria-pressed:text-text"
+            onClick={() => {
+              setInspectorOpen(!inspectorOpen);
+            }}
+          >
+            <PanelRight className="size-3.5" aria-hidden="true" />
+            <span className="max-[860px]:hidden">{copy.inspector.open}</span>
+          </button>
           <ThemeToggle />
         </header>
-        <div className="flex-1 overflow-y-auto">
-          {route.name === "session" ? (
-            <SessionView key={route.sessionId} sessionId={route.sessionId} />
-          ) : route.name === "home" && status === "online" && sessions.length === 0 ? (
-            <EmptyIntro body={copy.session.noSessions} />
-          ) : route.name === "notFound" ? (
-            <EmptyIntro body={copy.session.notFound} />
-          ) : status === "offline" ? (
-            <EmptyIntro body={copy.gateway.offlineHint} />
-          ) : null}
-        </div>
+        {route.name === "session" ? (
+          <SessionView
+            key={route.sessionId}
+            sessionId={route.sessionId}
+            offline={status === "offline"}
+            onInspect={() => {
+              setInspectorOpen(true);
+            }}
+          />
+        ) : (
+          <div className="flex-1 overflow-y-auto">
+            {route.name === "home" && status === "online" && sessions.length === 0 ? (
+              <EmptyIntro body={copy.session.noSessions} />
+            ) : route.name === "notFound" ? (
+              <EmptyIntro body={copy.session.notFound} />
+            ) : status === "offline" ? (
+              <EmptyIntro body={copy.gateway.offlineHint} />
+            ) : null}
+          </div>
+        )}
       </main>
+
+      {inspectorOpen && (
+        <InspectorPane
+          sessionId={currentId}
+          onClose={() => {
+            setInspectorOpen(false);
+          }}
+        />
+      )}
 
       {paletteOpen && (
         <CommandPalette

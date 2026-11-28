@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { GatewayClient } from "@/api/client";
+import { RunsProvider } from "@/runs/RunsProvider";
 import { SessionsProvider } from "@/sessions/SessionsProvider";
 
 import { AppShell } from "./AppShell";
@@ -24,7 +25,9 @@ export function App({ client = defaultClient, queryClient, undoMs }: AppProps) {
       <QueryClientProvider client={queries}>
         <ToastProvider>
           <SessionsProvider {...(undoMs === undefined ? {} : { undoMs })}>
-            <AppShell />
+            <RunsProvider>
+              <AppShell />
+            </RunsProvider>
           </SessionsProvider>
         </ToastProvider>
       </QueryClientProvider>
