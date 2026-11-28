@@ -20,10 +20,9 @@ describe("highlight", () => {
     const lines = await highlight('def greet():\n    return "hi"', "python");
     expect(lines).toHaveLength(2);
     const keyword = lines?.[0]?.find((token) => token.content === "def");
-    expect(keyword?.htmlStyle).toMatchObject({
-      "--shiki-light": expect.stringMatching(/^#/),
-      "--shiki-dark": expect.stringMatching(/^#/),
-    });
+    const style = keyword?.htmlStyle as Readonly<Record<string, string>> | undefined;
+    expect(style?.["--shiki-light"]).toMatch(/^#/);
+    expect(style?.["--shiki-dark"]).toMatch(/^#/);
   }, 20_000);
 
   it("returns nothing for a language it does not ship", async () => {
