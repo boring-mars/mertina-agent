@@ -5,9 +5,11 @@ The Gateway serves the built files from `web/dist` on its own address, so the UI
 one origin. The development plan is [docs/plans/v0.3-web-ui.md](../docs/plans/v0.3-web-ui.md); the
 coding and testing rules are in [docs/en/development/](../docs/en/development/coding-style.md#front-end-web).
 
-This is the scaffold (checkpoint CP2): the API client, the event-stream reader and the run-event
-reducer are in place, and the page only shows whether the Gateway is reachable. Sessions and chat
-come in the next checkpoints.
+Done so far: the API client, the event-stream reader and the run-event reducer (CP2), and the app
+shell with session management (CP3): a sidebar grouped by day, creating, renaming and deleting
+sessions with a five-second undo, the `⌘K` palette, light and dark themes, a phone layout, the
+Gateway connection state, and "new reply" marks for runs that finish in the background. The
+conversation view comes in CP4.
 
 ## Setup
 
@@ -62,7 +64,8 @@ no `data:` fonts), because the Gateway's Content-Security-Policy allows same-ori
 | `src/api/`              | REST client, runtime decoders for every Gateway response, error types, SSE reader                              |
 | `src/runs/`             | Typed run events, the pure run-event reducer, and the controller that follows a run (reconnect, resynchronize) |
 | `src/ui/`               | shadcn/ui components and helpers; design tokens are in `src/index.css`                                         |
-| `src/app/`              | The app shell and `copy.ts`, which holds all UI text                                                           |
+| `src/app/`              | The app shell, routing, theme, toasts, and `copy.ts`, which holds all UI text                                  |
+| `src/sessions/`         | Session list, rename, delete with undo, command palette, and the queries that poll the Gateway                 |
 | `tests/`                | Vitest tests mirroring `src/`; `tests/fixtures/runs/` holds recorded event sequences                           |
 | `scripts/recordRun.mjs` | Records a run from a live Gateway as a fixture                                                                 |
 

@@ -64,6 +64,7 @@ export function frames(
 export class FakeGateway {
   readonly requests: RecordedRequest[] = [];
   readonly #routes = new Map<string, Reply[]>();
+  readonly #fallbacks = new Map<string, () => Response>();
   readonly fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(
       typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
@@ -82,7 +83,7 @@ export class FakeGateway {
     }
     const key = `${method} ${url.pathname}`;
     const queue = this.#routes.get(key);
-    const reply = queue?.shift();
+    const reply = queue?.shift() ?? this.#fallbacks.get(key);
     if (reply === undefined) {
       throw new Error(`Unscripted request: ${key}`);
     }
@@ -100,6 +101,12 @@ export class FakeGateway {
     const queue = this.#routes.get(route) ?? [];
     queue.push(...replies);
     this.#routes.set(route, queue);
+    return this;
+  }
+
+  /** Answer `route` with `reply()` whenever its queue is empty (for polled routes). */
+  otherwise(route: string, reply: () => Response): this {
+    this.#fallbacks.set(route, reply);
     return this;
   }
 

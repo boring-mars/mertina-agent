@@ -48,6 +48,8 @@ interface RequestOptions {
   readonly body?: unknown;
   readonly headers?: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal | undefined;
+  /** Let the request outlive the page, for a final write while it unloads. */
+  readonly keepalive?: boolean;
 }
 
 export class GatewayClient {
@@ -70,6 +72,9 @@ export class GatewayClient {
     }
     if (options.signal !== undefined) {
       init.signal = options.signal;
+    }
+    if (options.keepalive === true) {
+      init.keepalive = true;
     }
     let response: Response;
     try {
@@ -120,8 +125,12 @@ export class GatewayClient {
     });
   }
 
-  async deleteSession(sessionId: string): Promise<void> {
-    await this.send(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" });
+  /** Delete a session; `keepalive` lets the request finish while the page unloads. */
+  async deleteSession(sessionId: string, options: { keepalive?: boolean } = {}): Promise<void> {
+    await this.send(`/api/sessions/${encodeURIComponent(sessionId)}`, {
+      method: "DELETE",
+      keepalive: options.keepalive === true,
+    });
   }
 
   readMessages(sessionId: string, options: ReadMessagesOptions = {}): Promise<MessagePage> {
