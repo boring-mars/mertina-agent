@@ -27,6 +27,8 @@ function session(n: number, overrides: Partial<Session> = {}): Session {
   };
 }
 
+const noMessages = () => json({ items: [], through: 0, next_after: null });
+
 function page(items: readonly Session[]) {
   return json({ items, next_cursor: null });
 }
@@ -35,7 +37,9 @@ function page(items: readonly Session[]) {
 function gatewayWith(sessions: readonly Session[]) {
   const gateway = new FakeGateway().otherwise("GET /api/sessions", () => page(sessions));
   for (const item of sessions) {
-    gateway.otherwise(`GET /api/sessions/${item.id}`, () => json(item));
+    gateway
+      .otherwise(`GET /api/sessions/${item.id}`, () => json(item))
+      .otherwise(`GET /api/sessions/${item.id}/messages`, noMessages);
   }
   return gateway;
 }
@@ -404,13 +408,14 @@ describe("command palette", () => {
     expect(options().map((option) => option.textContent)).toEqual([
       expect.stringContaining("新建对话"),
       "切换明暗",
+      expect.stringContaining("本轮详情"),
       "Session 1",
     ]);
     expect(options()[0]).toHaveAttribute("aria-selected", "true");
     await user.keyboard("{ArrowDown}");
     expect(options()[1]).toHaveAttribute("aria-selected", "true");
     await user.keyboard("{ArrowUp}{ArrowUp}");
-    expect(options()[2]).toHaveAttribute("aria-selected", "true");
+    expect(options()[3]).toHaveAttribute("aria-selected", "true");
     await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
     expect(document.documentElement.dataset.theme).toBe("dark");
     await user.keyboard("{Control>}k{/Control}");

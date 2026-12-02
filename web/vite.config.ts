@@ -41,6 +41,9 @@ export default defineConfig({
     // The Gateway's CSP allows same-origin files only, so nothing may be inlined
     // as a data: URI (fonts in particular).
     assetsInlineLimit: 0,
+    // React and the Markdown parser make the entry chunk about 165 kB gzipped; syntax
+    // highlighting loads separately. That is fine for a UI served from localhost.
+    chunkSizeWarningLimit: 600,
   },
   test: {
     environment: "jsdom",

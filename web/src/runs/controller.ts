@@ -8,7 +8,7 @@
 
 import type { GatewayClient } from "@/api/client";
 import { GatewayError, GatewayUnreachableError } from "@/api/errors";
-import { readRunEvents } from "@/api/sse";
+import { readRunEvents, type EventEnvelope } from "@/api/sse";
 import type { RunSnapshot } from "@/api/types";
 
 import { decodeRunEvent, isTerminalType, type RunEvent } from "./events";
@@ -29,7 +29,8 @@ export interface FollowOptions {
   readonly runId: string;
   /** Last event ID already applied; 0 replays every buffered event. */
   readonly after: number;
-  readonly onEvent: (event: RunEvent) => void;
+  /** A new event, with the envelope it was decoded from (for the event log). */
+  readonly onEvent: (event: RunEvent, envelope: EventEnvelope) => void;
   /** A snapshot replaced the event history; apply it with `applySnapshot`. */
   readonly onSnapshot: (snapshot: RunSnapshot) => void;
   readonly onConnection?: (state: ConnectionState) => void;
@@ -111,7 +112,7 @@ export async function followRun(options: FollowOptions): Promise<FollowResult> {
             continue;
           }
           cursor = event.id;
-          options.onEvent(event);
+          options.onEvent(event, item.envelope);
           if (isTerminalType(item.envelope.type)) {
             return "terminal";
           }
