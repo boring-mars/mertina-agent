@@ -5,12 +5,14 @@ The Gateway serves the built files from `web/dist` on its own address, so the UI
 one origin. The development plan is [docs/plans/v0.3-web-ui.md](../docs/plans/v0.3-web-ui.md); the
 coding and testing rules are in [docs/en/development/](../docs/en/development/coding-style.md#front-end-web).
 
-Done so far: the API client, the event-stream reader and the run-event reducer (CP2); the app shell
-with session management (CP3); and the conversation (CP4): saved turns rendered from Markdown with
-lazily highlighted code, streaming answers with a progress strip and tool cards, stopping with the
-button or Escape, one queued message per session, drafts kept per session, reattaching to a running
-answer after a reload, and the inspector panel with the run's state, timeline and raw events. The
-remaining error and recovery states come in CP5.
+It covers the whole v0.3 plan: the API client, event-stream reader and run reducer (CP2); the app
+shell and session management (CP3); the conversation with streaming, tool cards, stop, a queued
+message, drafts, reattaching after a reload and the inspector (CP4); and the error and recovery
+states (CP5): retry countdown, model failures with resend, unsent messages, checking an
+unconfirmed save against the commit receipt, and resynchronizing after the event buffer overflows.
+
+To build the UI and start the gateway in one go, run `npm --prefix web run serve` from the
+repository root.
 
 ## Setup
 
@@ -57,6 +59,7 @@ no `data:` fonts), because the Gateway's Content-Security-Policy allows same-ori
 | `npm --prefix web run lint`         | ESLint                       |
 | `npm --prefix web run format:check` | Prettier (`format` rewrites) |
 | `npm --prefix web test`             | Vitest                       |
+| `npm --prefix web run test:e2e`     | Playwright smoke tests       |
 
 ## Layout
 
@@ -71,6 +74,14 @@ no `data:` fonts), because the Gateway's Content-Security-Policy allows same-ori
 | `src/sessions/`         | Session list, rename, delete with undo, command palette, and the queries that poll the Gateway                 |
 | `tests/`                | Vitest tests mirroring `src/`; `tests/fixtures/runs/` holds recorded event sequences                           |
 | `scripts/recordRun.mjs` | Records a run from a live Gateway as a fixture                                                                 |
+
+## End-to-end smoke tests
+
+`npm --prefix web run test:e2e` builds the UI, then `e2e/serve.mjs` starts the `dev/e2e` stub model
+and a Gateway on SQLite (ports 18190 and 18766, data in `web/.e2e-gateway/`), and Playwright drives
+Chromium through sending a message, stopping a run, reattaching after a reload and a model failure.
+It needs uv and the Python environment (`uv sync --locked`), and once
+`npx --prefix web playwright install chromium`.
 
 ## Recording run fixtures
 

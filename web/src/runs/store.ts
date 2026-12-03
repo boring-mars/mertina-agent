@@ -31,6 +31,8 @@ export interface LiveRun {
   readonly endedAt: number | null;
   readonly connection: ConnectionState | "ended";
   readonly events: readonly EventLogEntry[];
+  /** The event buffer overflowed at least once and the view was rebuilt from a snapshot. */
+  readonly resynced: boolean;
   /** Set once following stopped; `expired` means the Gateway no longer knows the run. */
   readonly outcome: FollowResult | null;
   /**
@@ -38,6 +40,25 @@ export interface LiveRun {
    * history shows the turn, and the live view of the run is no longer needed.
    */
   readonly archived: boolean;
+}
+
+/**
+ * A turn that ended badly and still needs the user: shown under the history until it is
+ * resent, edited, checked or replaced by the next message.
+ *
+ * - `unsent`: nothing was written (`run_failed`, `history_conflict`, or a receipt check
+ *   that found no commit). The message can be sent again.
+ * - `failed_saved`: the turn was saved, but the model failed (`model_failed`); the
+ *   history holds an explanation. The message can be sent again.
+ * - `unconfirmed`: the database did not confirm the commit (`reconciliation_required`).
+ *   Resending could duplicate the turn, so the user checks the receipt first.
+ */
+export interface PendingTurn {
+  readonly kind: "unsent" | "failed_saved" | "unconfirmed";
+  readonly runId: string;
+  /** The message, when this page sent it; `null` after a reload. */
+  readonly text: string | null;
+  readonly error: string | null;
 }
 
 export interface RunsState {
@@ -48,6 +69,7 @@ export interface RunsState {
   readonly queued: Readonly<Record<string, string>>;
   /** Text handed back to a session's composer, for example a message that was not sent. */
   readonly returned: Readonly<Record<string, string>>;
+  readonly pending: Readonly<Record<string, PendingTurn>>;
 }
 
 /** The event log keeps the most recent entries only. */
@@ -61,6 +83,7 @@ export function createRunsStore(): RunsStore {
     latestBySession: {},
     queued: {},
     returned: {},
+    pending: {},
   }));
 }
 
@@ -95,4 +118,14 @@ export function setReturned(store: RunsStore, sessionId: string, text: string | 
         ? without(current.returned, sessionId)
         : { ...current.returned, [sessionId]: text },
   }));
+}
+
+export function setPending(store: RunsStore, sessionId: string, turn: PendingTurn | null): void {
+  store.setState((current) => {
+    if (turn !== null) {
+      return { pending: { ...current.pending, [sessionId]: turn } };
+    }
+    const { [sessionId]: _removed, ...rest } = current.pending;
+    return { pending: rest };
+  });
 }

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { GatewayUnreachableError } from "@/api/errors";
 import { RunManager, type RunNotice } from "@/runs/manager";
-import { createRunsStore, setQueued } from "@/runs/store";
+import { createRunsStore, setPending, setQueued } from "@/runs/store";
 
 import { errorEnvelope, eventStream, FakeGateway, frames, json } from "../gateway";
 
@@ -159,7 +159,7 @@ describe("RunManager", () => {
     expect(store.getState().queued[SESSION]).toBeUndefined();
   });
 
-  it("hands back a message that was not saved, with any queued text, after a failure", async () => {
+  it("keeps a failed, unsaved message for resending and hands back the queued one", async () => {
     const failed = {
       status: "failed",
       durable: false,
@@ -186,11 +186,200 @@ describe("RunManager", () => {
     setQueued(store, SESSION, "Second");
     await archived(store, RUN);
     await vi.waitFor(() => {
-      expect(store.getState().returned[SESSION]).toBe("First\n\nSecond");
+      expect(store.getState().returned[SESSION]).toBe("Second");
+    });
+    expect(store.getState().pending[SESSION]).toEqual({
+      kind: "unsent",
+      runId: RUN,
+      text: "First",
+      error: "run_failed",
     });
     expect(store.getState().queued[SESSION]).toBeUndefined();
-    expect(notices).toEqual([{ kind: "not_sent", sessionId: SESSION }]);
+    expect(notices).toEqual([]);
     expect(gateway.requestsTo("POST /v1/runs")).toHaveLength(1);
+  });
+
+  it("resends a failed message, which clears the failure", async () => {
+    const gateway = new FakeGateway()
+      .on("POST /v1/runs", json(snapshot(NEXT), 202))
+      .on(`GET /v1/runs/${NEXT}/events`, events(NEXT, completed))
+      .on(
+        `GET /v1/runs/${NEXT}`,
+        json(
+          snapshot(NEXT, {
+            status: "completed",
+            terminal: true,
+            durable: true,
+            revision: 1,
+            last_event_id: 4,
+          }),
+        ),
+      );
+    const { manager, store } = setup(gateway);
+    setPending(store, SESSION, {
+      kind: "failed_saved",
+      runId: RUN,
+      text: "Again",
+      error: "model_failed",
+    });
+    await manager.resend(SESSION);
+    expect(gateway.requests[0]?.body).toEqual({ session_id: SESSION, message: "Again" });
+    expect(store.getState().pending[SESSION]).toBeUndefined();
+    await archived(store, NEXT);
+  });
+
+  it("moves a failed message back to the box", () => {
+    const { manager, store } = setup(new FakeGateway());
+    setPending(store, SESSION, {
+      kind: "unsent",
+      runId: RUN,
+      text: "Edit me",
+      error: "run_failed",
+    });
+    manager.edit(SESSION);
+    expect(store.getState().pending[SESSION]).toBeUndefined();
+    expect(store.getState().returned[SESSION]).toBe("Edit me");
+  });
+
+  it("records a model failure as saved, and an unconfirmed save as needing a check", async () => {
+    const modelFailed = {
+      status: "failed",
+      durable: true,
+      revision: 1,
+      error: "model_failed",
+      reconciliation_required: false,
+    };
+    const unconfirmed = {
+      status: "failed",
+      durable: false,
+      revision: null,
+      error: "storage_unconfirmed",
+      reconciliation_required: true,
+    };
+    const gateway = new FakeGateway()
+      .on("POST /v1/runs", json(snapshot(RUN), 202), json(snapshot(NEXT), 202))
+      .on(`GET /v1/runs/${RUN}/events`, events(RUN, modelFailed))
+      .on(
+        `GET /v1/runs/${RUN}`,
+        json(
+          snapshot(RUN, {
+            status: "failed",
+            terminal: true,
+            durable: true,
+            revision: 1,
+            error: "model_failed",
+            last_event_id: 4,
+          }),
+        ),
+      )
+      .on(`GET /v1/runs/${NEXT}/events`, events(NEXT, unconfirmed))
+      .on(
+        `GET /v1/runs/${NEXT}`,
+        json(
+          snapshot(NEXT, {
+            status: "failed",
+            terminal: true,
+            error: "storage_unconfirmed",
+            reconciliation_required: true,
+            last_event_id: 4,
+          }),
+        ),
+      );
+    const { manager, store } = setup(gateway);
+    await manager.send(SESSION, "One");
+    await archived(store, RUN);
+    expect(store.getState().pending[SESSION]).toMatchObject({ kind: "failed_saved", text: "One" });
+    await manager.send(SESSION, "Two");
+    await archived(store, NEXT);
+    expect(store.getState().pending[SESSION]).toMatchObject({
+      kind: "unconfirmed",
+      runId: NEXT,
+      text: "Two",
+    });
+    // Resending an unconfirmed turn could store it twice, so it is refused.
+    await manager.resend(SESSION);
+    expect(gateway.requestsTo("POST /v1/runs")).toHaveLength(2);
+  });
+
+  it.each([
+    [
+      "saved",
+      json({
+        operation_id: RUN,
+        committed: true,
+        revision: 4,
+        first_seq: 7,
+        last_seq: 8,
+        status: "completed",
+      }),
+      { kind: "saved", revision: 4 },
+      undefined,
+    ],
+    [
+      "not saved",
+      json({ operation_id: RUN, committed: false }),
+      { kind: "not_saved" },
+      { kind: "unsent", runId: RUN, text: "Hello", error: "not_committed" },
+    ],
+    [
+      "still undecided",
+      errorEnvelope(409, "conflict"),
+      { kind: "undecided" },
+      { kind: "unconfirmed", runId: RUN, text: "Hello", error: "storage_unconfirmed" },
+    ],
+  ])("checks an unconfirmed turn's receipt: %s", async (_name, reply, result, after) => {
+    const gateway = new FakeGateway().on(`GET /api/sessions/${SESSION}/commits/${RUN}`, reply);
+    const { manager, store, settled } = setup(gateway);
+    setPending(store, SESSION, {
+      kind: "unconfirmed",
+      runId: RUN,
+      text: "Hello",
+      error: "storage_unconfirmed",
+    });
+    expect(await manager.checkCommit(SESSION)).toEqual(result);
+    expect(store.getState().pending[SESSION]).toEqual(after);
+    expect(settled).toEqual(result.kind === "saved" ? [SESSION] : []);
+  });
+
+  it("lets a receipt check failure reach the caller", async () => {
+    const gateway = new FakeGateway().on(
+      `GET /api/sessions/${SESSION}/commits/${RUN}`,
+      errorEnvelope(503, "storage_unavailable"),
+    );
+    const { manager, store } = setup(gateway);
+    setPending(store, SESSION, {
+      kind: "unconfirmed",
+      runId: RUN,
+      text: null,
+      error: "storage_unconfirmed",
+    });
+    await expect(manager.checkCommit(SESSION)).rejects.toMatchObject({
+      code: "storage_unavailable",
+    });
+    expect(store.getState().pending[SESSION]?.kind).toBe("unconfirmed");
+  });
+
+  it("hands back a message stopped before it ran", async () => {
+    const stopped = {
+      status: "stopped",
+      durable: false,
+      revision: null,
+      error: null,
+      reconciliation_required: false,
+    };
+    const gateway = new FakeGateway()
+      .on("POST /v1/runs", json(snapshot(RUN), 202))
+      .on(`GET /v1/runs/${RUN}/events`, events(RUN, stopped))
+      .on(
+        `GET /v1/runs/${RUN}`,
+        json(snapshot(RUN, { status: "stopped", terminal: true, last_event_id: 4 })),
+      );
+    const { manager, store, notices } = setup(gateway);
+    await manager.send(SESSION, "Too soon");
+    await archived(store, RUN);
+    expect(store.getState().returned[SESSION]).toBe("Too soon");
+    expect(store.getState().pending[SESSION]).toBeUndefined();
+    expect(notices).toEqual([{ kind: "not_sent", sessionId: SESSION }]);
   });
 
   it("gives the message back when the run cannot start", async () => {

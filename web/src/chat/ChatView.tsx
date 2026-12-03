@@ -11,6 +11,7 @@ import { Button } from "@/ui/Button";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { Composer } from "./Composer";
+import { PendingTurnView } from "./PendingTurn";
 import { buildHistory } from "./history";
 import { useMessages } from "./queries";
 import { HistoryTurn, LiveTurn, UserBubble } from "./Turn";
@@ -35,6 +36,7 @@ export function ChatView({
   const messages = useMessages(session.id, session.history_revision);
   const run = useSessionRun(session.id);
   const queued = useRuns((state) => state.queued[session.id]);
+  const pending = useRuns((state) => state.pending[session.id]);
   const scroller = useRef<HTMLDivElement>(null);
   const following = useRef(true);
 
@@ -51,7 +53,7 @@ export function ChatView({
   const active = live !== null && !live.state.terminal ? live : null;
 
   // Keep the newest content in view while the reader is at the bottom.
-  const content = `${String(history.length)}:${live?.state.text.length ?? 0}:${live?.state.tools.length ?? 0}:${live?.state.phase ?? ""}:${queued ?? ""}`;
+  const content = `${pending?.kind ?? ""}:${String(history.length)}:${live?.state.text.length ?? 0}:${live?.state.tools.length ?? 0}:${live?.state.phase ?? ""}:${queued ?? ""}`;
   useLayoutEffect(() => {
     const element = scroller.current;
     if (element !== null && following.current) {
@@ -74,7 +76,8 @@ export function ChatView({
     void manager.send(session.id, text);
   };
 
-  const empty = history.length === 0 && live === null && session.message_count === 0;
+  const empty =
+    history.length === 0 && live === null && pending === undefined && session.message_count === 0;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -108,6 +111,9 @@ export function ChatView({
               ) : (
                 <HistoryTurn key={item.key} item={item} />
               ),
+            )}
+            {pending !== undefined && (
+              <PendingTurnView session={session} turn={pending} busy={active !== null} />
             )}
             {live !== null && live.userMessage !== null && <UserBubble text={live.userMessage} />}
             {live !== null && <LiveTurn run={live} onInspect={onInspect} />}

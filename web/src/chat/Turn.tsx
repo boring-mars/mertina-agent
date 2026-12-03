@@ -130,6 +130,37 @@ function errorText(error: string): string {
     : copy.unknownError(error);
 }
 
+/** A ring that empties as the retry backoff runs out. */
+function RetryRing({ fraction }: { readonly fraction: number }) {
+  const radius = 6;
+  const circumference = 2 * Math.PI * radius;
+  const left = Math.min(1, Math.max(0, fraction));
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4 shrink-0 -rotate-90">
+      <circle
+        cx="8"
+        cy="8"
+        r={radius}
+        fill="none"
+        stroke="currentColor"
+        strokeOpacity="0.25"
+        strokeWidth="2"
+      />
+      <circle
+        cx="8"
+        cy="8"
+        r={radius}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeDasharray={circumference}
+        strokeDashoffset={circumference * (1 - left)}
+      />
+    </svg>
+  );
+}
+
 /** The run this page is following, as it streams. */
 export function LiveTurn({
   run,
@@ -155,10 +186,18 @@ export function LiveTurn({
     <AssistantRow>
       {!state.terminal && <PhaseStrip state={state} elapsedMs={elapsed} />}
       {run.connection === "reconnecting" && <Notice tone="warn">{copy.chat.reconnecting}</Notice>}
+      {run.resynced && !state.terminal && <Notice tone="accent">{copy.recovery.resynced}</Notice>}
       {state.retry !== null && (
         <Notice tone="warn">
-          {copy.chat.retrying(state.retry.attempt, state.retry.maxAttempts, state.retry.reason)}
-          {retryLeft > 0 && ` · ${copy.chat.retryIn(seconds(retryLeft))}`}
+          <span className="flex items-center gap-2">
+            <RetryRing
+              fraction={state.retry.waitS > 0 ? retryLeft / (state.retry.waitS * 1000) : 0}
+            />
+            <span>
+              {copy.chat.retrying(state.retry.attempt, state.retry.maxAttempts, state.retry.reason)}
+              {retryLeft > 0 && ` · ${copy.chat.retryIn(seconds(retryLeft))}`}
+            </span>
+          </span>
         </Notice>
       )}
       {(tools.length > 0 || state.generatingTool !== null) && (

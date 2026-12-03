@@ -7,12 +7,13 @@
 
 import type { GatewayClient } from "@/api/client";
 import { GatewayError } from "@/api/errors";
-import type { RunSnapshot } from "@/api/types";
+import type { CommitReceipt, RunSnapshot } from "@/api/types";
 
 import { followRun, type FollowResult } from "./controller";
 import { applySnapshot, initialRunState, reduceRun } from "./reducer";
 import {
   appendEvent,
+  setPending,
   setQueued,
   setReturned,
   updateRun,
@@ -34,6 +35,11 @@ export type RunNotice =
   | { readonly kind: "not_sent"; readonly sessionId: string }
   | { readonly kind: "start_failed"; readonly sessionId: string; readonly error: unknown }
   | { readonly kind: "follow_failed"; readonly sessionId: string; readonly error: unknown };
+
+export type CommitCheck =
+  | { readonly kind: "saved"; readonly revision: number }
+  | { readonly kind: "not_saved" }
+  | { readonly kind: "undecided" };
 
 export class RunManager {
   readonly #client: GatewayClient;
@@ -62,6 +68,7 @@ export class RunManager {
       setQueued(this.#store, sessionId, message);
       return;
     }
+    const pending = this.#store.getState().pending[sessionId];
     let snapshot: RunSnapshot;
     try {
       snapshot = await this.#client.startRun(sessionId, message);
@@ -69,6 +76,10 @@ export class RunManager {
       setReturned(this.#store, sessionId, message);
       this.#onNotice({ kind: "start_failed", sessionId, error });
       return;
+    }
+    // A new turn supersedes a failed one; an unconfirmed one stays until it is checked.
+    if (pending !== undefined && pending.kind !== "unconfirmed") {
+      setPending(this.#store, sessionId, null);
     }
     this.#register(snapshot, message);
     void this.#follow(snapshot.run_id);
@@ -129,6 +140,7 @@ export class RunManager {
       endedAt: snapshot.terminal ? this.#now() : null,
       connection: "connecting",
       events: [],
+      resynced: false,
       outcome: null,
       archived: false,
     };
@@ -175,6 +187,7 @@ export class RunManager {
             updateRun(this.#store, runId, (current) => ({
               ...current,
               state: applySnapshot(current.state, snapshot),
+              resynced: true,
             }));
           },
           onConnection: (connection) => {
@@ -217,6 +230,76 @@ export class RunManager {
     }
   }
 
+  /** Remember a turn that needs the user, or hand back a message stopped before it ran. */
+  #recordOutcome(run: LiveRun): void {
+    const { state, userMessage } = run;
+    const sessionId = state.sessionId;
+    const turn = { runId: state.runId, text: userMessage, error: state.error };
+    if (state.reconciliationRequired) {
+      setPending(this.#store, sessionId, { ...turn, kind: "unconfirmed" });
+    } else if (state.status === "failed") {
+      setPending(this.#store, sessionId, {
+        ...turn,
+        kind: state.durable ? "failed_saved" : "unsent",
+      });
+    } else if (!state.durable && userMessage !== null) {
+      // Stopped before anything ran: the message goes back to the box to edit or resend.
+      setReturned(this.#store, sessionId, userMessage);
+      this.#onNotice({ kind: "not_sent", sessionId });
+    }
+  }
+
+  /** Send a failed turn's message again. */
+  async resend(sessionId: string): Promise<void> {
+    const turn = this.#store.getState().pending[sessionId];
+    if (turn?.text == null || turn.kind === "unconfirmed") {
+      return;
+    }
+    await this.send(sessionId, turn.text);
+  }
+
+  /** Move a failed turn's message back into the message box. */
+  edit(sessionId: string): void {
+    const turn = this.#store.getState().pending[sessionId];
+    if (turn === undefined) {
+      return;
+    }
+    setPending(this.#store, sessionId, null);
+    if (turn.text !== null) {
+      setReturned(this.#store, sessionId, turn.text);
+    }
+  }
+
+  /**
+   * Ask the Gateway whether an unconfirmed turn was saved, from its commit receipt.
+   *
+   * `saved` reloads the history; `not_saved` turns the pending turn into an unsent one
+   * that can be resent; `undecided` means the run may still commit (409), so the user
+   * should check again later.
+   */
+  async checkCommit(sessionId: string): Promise<CommitCheck> {
+    const turn = this.#store.getState().pending[sessionId];
+    if (turn === undefined) {
+      return { kind: "not_saved" };
+    }
+    let receipt: CommitReceipt;
+    try {
+      receipt = await this.#client.getCommit(sessionId, turn.runId);
+    } catch (error) {
+      if (error instanceof GatewayError && error.code === "conflict") {
+        return { kind: "undecided" };
+      }
+      throw error;
+    }
+    if (receipt.committed) {
+      setPending(this.#store, sessionId, null);
+      await this.#onSettled(sessionId);
+      return { kind: "saved", revision: receipt.revision };
+    }
+    setPending(this.#store, sessionId, { ...turn, kind: "unsent", error: "not_committed" });
+    return { kind: "not_saved" };
+  }
+
   /** Reload the history, retire the live view, then hand back or send what was waiting. */
   async #settle(runId: string): Promise<void> {
     const run = this.#store.getState().runs[runId];
@@ -229,18 +312,17 @@ export class RunManager {
     } finally {
       updateRun(this.#store, runId, (current) => ({ ...current, archived: true }));
     }
-    const saved = run.state.durable;
-    if (!saved && run.userMessage !== null && run.outcome === "terminal") {
-      // Nothing was written: give the message back instead of losing it.
-      setReturned(this.#store, sessionId, run.userMessage);
-      this.#onNotice({ kind: "not_sent", sessionId });
+    const { state } = run;
+    const saved = state.durable && !state.reconciliationRequired;
+    if (run.outcome === "terminal") {
+      this.#recordOutcome(run);
     }
     const queued = this.#store.getState().queued[sessionId];
     if (queued === undefined) {
       return;
     }
     setQueued(this.#store, sessionId, null);
-    if (saved && run.state.status !== "failed") {
+    if (saved && state.status !== "failed") {
       await this.send(sessionId, queued);
     } else {
       // After a failure the next message may no longer make sense: let the user decide.

@@ -6,7 +6,8 @@
 > that streams its answer, runs `web_search` calls in parallel, retries transient model errors and
 > can be stopped mid-turn. The v0.2 gateway adds a local HTTP API for sessions and runs, streams
 > run events over SSE, and stores conversations in SQLite, PostgreSQL or MySQL so they survive a
-> restart. The web UI is not implemented yet.
+> restart. The v0.3 web UI, served by the gateway, lets you chat in the browser with streaming
+> answers, tool calls, stop, and reattach after a reload.
 > See the [Roadmap](ROADMAP.md) for what is being built and in what order.
 
 Mertina Agent is a general-purpose personal assistant. It runs as an always-on cloud service
@@ -401,6 +402,21 @@ uv run python examples/gateway_reconnect.py "Hello"
 prints the saved messages; `--stop-after SECONDS` stops the run part way through.
 `gateway_reconnect.py` disconnects from the event stream after the first event and reattaches to
 the same run. Both print progress to stderr and a JSON result to stdout.
+
+### Use the web UI
+
+From a fresh checkout, one command installs the UI's dependencies, builds it, creates the session
+schema if the database is empty, and starts the gateway:
+
+```bash
+npm --prefix web run serve
+```
+
+Then open `http://127.0.0.1:8765`. It needs Node.js 22, npm and uv, and the model settings from
+[Getting started](#getting-started) (or run `uv run mertina setup` once). The page lists your
+sessions with the most recent first, streams answers and tool calls as they arrive, stops a turn
+with the stop button or `Esc`, and picks a running answer up again after a reload. `⌘K` (`Ctrl+K`)
+jumps between sessions. To work on the UI itself with hot reload, see [web/README.md](web/README.md).
 
 ### Offline checks and real-provider acceptance
 
