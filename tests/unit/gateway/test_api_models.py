@@ -17,6 +17,23 @@ from mertina_agent.state.models import CommitReceipt, SessionRecord
 SESSION_ID = "a" * 32
 
 
+@pytest.mark.parametrize("field", ["tenant_id", "user_id", "owner_user_id", "principal"])
+@pytest.mark.parametrize(
+    ("model", "payload"),
+    [
+        (CreateSession, {"title": "chat"}),
+        (RenameSession, {"title": "chat", "expected_version": 0}),
+        (StartRun, {"session_id": SESSION_ID, "message": "hello"}),
+        (SessionPage, {}),
+        (MessagePage, {}),
+    ],
+)
+def test_clients_cannot_choose_the_owner(model, payload, field):
+    with pytest.raises(ValidationError) as exc:
+        model.model_validate({**payload, field: "b" * 32})
+    assert [(e["loc"], e["type"]) for e in exc.value.errors()] == [((field,), "extra_forbidden")]
+
+
 @pytest.mark.parametrize("title", ["", "会话🦊", "x" * 200])
 def test_title_accepts_exact_text(title):
     assert CreateSession.model_validate({"title": title}).title == title

@@ -5,7 +5,8 @@ from dataclasses import replace
 
 import pytest
 
-from mertina_agent.exceptions import StorageError
+from mertina_agent.exceptions import IdentityError, StorageError
+from mertina_agent.identity import LOCAL_PRINCIPAL, Principal, require_service_principal
 from mertina_agent.state.models import TurnCommit
 from mertina_agent.state.schema import Schema
 from mertina_agent.state.serialization import encode_message
@@ -15,6 +16,15 @@ from mertina_agent.state.session_db import SessionDB
 class UnavailableDatabase:
     def transaction(self, *, write=True):
         pytest.fail(f"Invalid input reached a database transaction (write={write})")
+
+
+def test_ownerless_schema_accepts_only_the_local_principal():
+    database = UnavailableDatabase()
+    SessionDB(database, principal=LOCAL_PRINCIPAL)
+    service_user = require_service_principal(Principal(tenant_id="a" * 32, user_id="b" * 32))
+    for identity in (service_user, None, {"tenant_id": "0" * 32, "user_id": "0" * 32}):
+        with pytest.raises(IdentityError, match="only the local owner"):
+            SessionDB(database, principal=identity)
 
 
 @pytest.mark.parametrize("prefix", ["", "../table", "name; DROP", "a" * 41, "Upper_", "1prefix"])

@@ -17,10 +17,12 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from mertina_agent.database.runtime import Database
 from mertina_agent.exceptions import (
     DatabaseError,
+    IdentityError,
     SessionConflictError,
     SessionNotFoundError,
     StorageError,
 )
+from mertina_agent.identity import LOCAL_PRINCIPAL, Principal
 from mertina_agent.state.models import (
     CommitReceipt,
     HistorySnapshot,
@@ -69,8 +71,17 @@ def _record(row: RowMapping) -> SessionRecord:
 class SessionDB:
     """Implement session business operations without exposing SQL to the Gateway."""
 
-    def __init__(self, database: Database, *, schema: Schema | None = None) -> None:
-        """Borrow the database lifetime; the caller initializes schema explicitly."""
+    def __init__(
+        self,
+        database: Database,
+        *,
+        schema: Schema | None = None,
+        principal: Principal = LOCAL_PRINCIPAL,
+    ) -> None:
+        """Keep existing local callers working while the schema has no owner columns."""
+        if not isinstance(principal, Principal) or principal != LOCAL_PRINCIPAL:
+            message = "This session schema supports only the local owner"
+            raise IdentityError(message)
         self.database = database
         self.schema = schema if schema is not None else Schema()
 

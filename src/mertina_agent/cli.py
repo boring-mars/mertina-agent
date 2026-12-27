@@ -39,6 +39,7 @@ from mertina_agent.config import Settings, default_env_path, load_settings, reso
 from mertina_agent.database.runtime import open_database
 from mertina_agent.exceptions import ConfigurationError, MertinaError
 from mertina_agent.gateway.session import AgentFactory, SessionAgent, build_agent_factory
+from mertina_agent.identity import LOCAL_PRINCIPAL
 from mertina_agent.setup_wizard import Terminal, run_setup
 from mertina_agent.state.models import HistorySnapshot, SessionRecord, TurnStatus
 from mertina_agent.state.schema import Schema
@@ -309,9 +310,8 @@ def _chat(settings: Settings, resume: str | None, out: TextIO) -> int:
         try:
             schema = Schema()
             runner.run(schema.initialize(database, bootstrap=False))
-            chat = ChatSession(
-                SessionDB(database, schema=schema), build_agent_factory(settings), out
-            )
+            store = SessionDB(database, schema=schema, principal=LOCAL_PRINCIPAL)
+            chat = ChatSession(store, build_agent_factory(settings), out)
             state = "new conversation"
             if resume is not None:
                 session = runner.run(chat.resume(resume))
@@ -331,7 +331,8 @@ def _sessions(settings: Settings, limit: int, out: TextIO) -> int:
         async with await open_database(settings) as database:
             schema = Schema()
             await schema.initialize(database, bootstrap=False)
-            sessions = await recent_sessions(SessionDB(database, schema=schema), limit)
+            store = SessionDB(database, schema=schema, principal=LOCAL_PRINCIPAL)
+            sessions = await recent_sessions(store, limit)
             out.write("".join(format_session(session) + "\n" for session in sessions))
             if not sessions:
                 out.write("No sessions.\n")
