@@ -186,16 +186,26 @@ everything can be driven over HTTP.
 
 ## v0.4 — Memory and skills
 
-**Goal:** the assistant remembers what you tell it across sessions and can follow reusable procedures.
+**Goal:** remember a user's preferences and project decisions across sessions, let the user
+correct or forget them, and follow reusable procedures when they apply.
+
+[RFC #10](https://github.com/boring-mars/mertina-agent/issues/10) tracks the delivery stages
+and the individual issues. These are release criteria. The current gateway remains local.
 
 ### Scope
 
-- **Memory tool.** Two bounded stores: notes the agent keeps, and a profile of the user. The model
-  reads and updates them through a `memory` tool.
-- **Memory injection.** A snapshot of both stores is added to the system prompt when a session starts.
-- **Skills.** Skills in the `SKILL.md` format are loaded from a skills directory with progressive
-  disclosure: the prompt lists names and descriptions, and the model loads a skill's full content
-  when it needs it. No skills are bundled; a few are written for testing.
+- **[Projects](docs/plans/v0.4-project-rfc.md) (P01–P06).** Start a plain chat or select a
+  private project in the CLI or Web UI. Bind ownership at session creation. Use a fixed local
+  identity for personal use and require a verified identity at a service boundary.
+- **[Memory](docs/plans/v0.4-memory-rfc.md) (M1–M8).** Keep bounded user and agent stores in
+  the database for each scope. Supply a Chinese index of situations and summaries at session
+  start. Read details on demand. Support explicit edits, deletion and opt-out before enabling
+  automatic saves. Recheck permissions and revisions before using a snapshot or committing changes.
+- **Skills (S1–S3).** Discover `SKILL.md` files in a trusted directory. List names and descriptions
+  in the prompt and read instructions on demand. Ship no bundled skills.
+
+Desktop workspaces, public authentication, distributed run handoff, skill installation,
+script execution and generating skills from conversations belong to later milestones.
 
 ### Hermes references
 
@@ -207,9 +217,14 @@ everything can be driven over HTTP.
 
 ### Done when
 
-- A fact stated in one session is used in a new session
-- The model loads a matching skill and follows it, and ignores skills that do not apply
-- Tests cover memory capacity limits, prompt injection of the snapshots, and skill loading
+- Follow the [upgrade and recovery plan](docs/plans/v0.4-project-rfc.md#23-升级和交付顺序)
+  on SQLite, PostgreSQL and MySQL. Verify explicit ownership of old sessions and intact receipts.
+- A new process uses an authorized fact without copying the old conversation. A correction or
+  deletion takes effect on the next turn. Other users and unrelated projects cannot read it.
+- Verify quota boundaries, prompt contents, retries and concurrent access. Check that memory
+  management works across clients without exposing internal tool activity in normal chat.
+- The model follows a matching skill and never reads unrelated instructions. Record protocol
+  tests and real-model evaluations separately.
 
 ---
 
