@@ -15,6 +15,10 @@ class ConfigurationError(MertinaError):
     """Raised when configuration is missing, malformed or out of range."""
 
 
+class IdentityError(MertinaError):
+    """A trusted identity is missing, invalid or unavailable for this entry point."""
+
+
 type DatabaseErrorKind = Literal[
     "closed", "connection", "timeout", "constraint", "query", "unknown"
 ]

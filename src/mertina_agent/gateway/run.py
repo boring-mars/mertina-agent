@@ -20,6 +20,7 @@ from mertina_agent.gateway.platforms.api_server import create_app
 from mertina_agent.gateway.platforms.static_site import default_static_dir
 from mertina_agent.gateway.runs import RunRegistry
 from mertina_agent.gateway.session import AgentFactory, build_agent_factory
+from mertina_agent.identity import LOCAL_PRINCIPAL
 from mertina_agent.state.schema import Schema
 from mertina_agent.state.session_db import SessionDB
 
@@ -71,7 +72,7 @@ class GatewayRunner:
             schema = Schema()
             await schema.initialize(self._database, bootstrap=self.settings.gateway_bootstrap)
             self._registry = RunRegistry(
-                SessionDB(self._database, schema=schema),
+                SessionDB(self._database, schema=schema, principal=LOCAL_PRINCIPAL),
                 self._factory if self._factory is not None else build_agent_factory(self.settings),
                 self.settings,
             )

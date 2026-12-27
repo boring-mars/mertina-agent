@@ -250,6 +250,10 @@ The gateway is a single process that keeps sessions in a database, runs agent tu
 background and serves them over HTTP. It listens on a loopback address only and has no
 authentication in P0, so do not expose it to a network.
 
+The CLI and gateway use one fixed local identity. Anyone with access to that gateway
+can access its local sessions. The API rejects ownership fields in requests. Until the
+schema can scope session access by owner, the store rejects service identities.
+
 **1. Choose a database.** Without `MERTINA_DATABASE_URL`, sessions go to SQLite at
 `~/.mertina/mertina.sqlite3`. To use another file, or PostgreSQL or MySQL, set the URL in `.env`:
 
